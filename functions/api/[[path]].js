@@ -233,14 +233,12 @@ async function handleCheck(env, m, bcid) {
   if (!free) await env.DB1.prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1").bind(owner).run();
 }
 
-/* ---- точечные команды в бизнес-чатах: .spam/.repeat .type .del .id .afk ----
-   .afk текст : включает автоответчик, этот текст уходит каждому, кто тебе пишет
-   .afk off   : выключает */
+/* ---- точечные команды в бизнес-чатах: .spam/.repeat .type .del .id .afk ---- */
 const DOT = /^\.(spam|repeat|type|del|id|afk)(?:\s+([\s\S]+))?$/i;
 const MAX_REPEAT = 15;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Защита от спама в памяти (не чаще 1 раза в минуту на чат)
+// Защита от спама в памяти: не чаще 1 раза в 10 секунд
 const afkCache = new Map(); 
 
 async function handleDot(env, m, bcid) {
@@ -257,8 +255,8 @@ async function handleDot(env, m, bcid) {
       const chatKey = `${conn.uid}:${m.chat.id}`;
       const now = Date.now();
       
-      // Если этому чату не отвечали последние 60 секунд, отвечаем
-      if (!afkCache.has(chatKey) || now - afkCache.get(chatKey) > 60000) {
+      // Проверяем, прошло ли 10 секунд с последнего ответа
+      if (!afkCache.has(chatKey) || now - afkCache.get(chatKey) > 10000) {
         afkCache.set(chatKey, now);
         try { await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: afk, business_connection_id: bcid }); } catch (e) {}
       }
@@ -521,4 +519,9 @@ export async function onRequest(context) {
         currency: "XTR", prices: [{ label: it.title, amount: it.price }],
       });
       return json({ link: r.result });
-    } catch (e) { return json({ error
+    } catch (e) { return json({ error: "invoice failed" }, 502); }
+  }
+
+  if (path === "viz") {
+    const it = ITEMS[body.id];
+    if (!it || it.type !== "viz") return json({ error: "unknown" }, 400
