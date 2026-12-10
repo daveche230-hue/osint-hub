@@ -2,7 +2,7 @@ import { auth, isOwner } from "../../lib/guard.js";
 import { analyze, analyzeFile, HELP } from "../../lib/check.js";
 
 const DAILY = 5;
-const TTL = 600; /* ссылка на доску живёт 10 минут */
+const TTL = 600; 
 const ITEMS = {
   sledy: { type: "viz", title: "Следы: полная версия", desc: "Доска расследований: карточки, связи, 2D и 3D граф без ограничений.", price: 250, kv: "viz:sledy" },
   pack_20: { type: "pack", title: "20 запросов", desc: "Пакет из 20 запросов к инструментам.", requests: 20, price: 30 },
@@ -19,7 +19,6 @@ const page = (text, status) =>
     { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
   );
 
-/* главная страница хаба не должна выдаваться за визуализатор */
 const isHub = (s) => /<title>\s*OSINT Hub\s*<\/title>/i.test(String(s).slice(0, 4000));
 
 const DEBUG_GUARD = false;
@@ -68,7 +67,6 @@ function view(env, u) {
   return { id: u.id, requests: u.credits, unlimited: !!u.unlimited, admin: isOwner(env, u.id), canClaim: claimable, nextClaimSec: claimable ? 0 : next, owned, daily: DAILY, items: publicItems() };
 }
 
-/* ---- выдача доски по короткой ссылке ---- */
 async function vizOpen(url, env) {
   const t = url.searchParams.get("t");
   if (!t || !/^[a-f0-9]{32}$/.test(t)) return page("Нет токена. Открой доску заново из приложения.", 400);
@@ -143,7 +141,6 @@ async function vizRevoke(env, uid) {
   return keys.length;
 }
 
-/* ---- автоматизация чатов (Telegram Business) и команда /check ---- */
 const CMD = /^\/(check|chek|c|чек)(?:@\w+)?(?:\s+([\s\S]+))?$/i;
 
 async function bizConn(env, id) {
@@ -233,12 +230,10 @@ async function handleCheck(env, m, bcid) {
   if (!free) await env.DB1.prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1").bind(owner).run();
 }
 
-/* ---- точечные команды в бизнес-чатах: .spam/.repeat .type .del .id .afk ---- */
 const DOT = /^\.(spam|repeat|type|del|id|afk)(?:\s+([\s\S]+))?$/i;
 const MAX_REPEAT = 15;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Защита от спама в памяти: не чаще 1 раза в 10 секунд
 const afkCache = new Map(); 
 
 async function handleDot(env, m, bcid) {
@@ -246,16 +241,12 @@ async function handleDot(env, m, bcid) {
   const conn = await bizConn(env, bcid);
   if (!conn || !conn.enabled) return false;
 
-  /* сообщение от собеседника: если включён .afk, отвечаем твоим текстом */
   if (String(conn.uid) !== String(m.from.id)) {
     if (m.from.is_bot || conn.can_reply === false) return true;
-    
     const afk = await env.DB.get("afk:" + conn.uid);
     if (afk) {
       const chatKey = `${conn.uid}:${m.chat.id}`;
       const now = Date.now();
-      
-      // Проверяем, прошло ли 10 секунд с последнего ответа
       if (!afkCache.has(chatKey) || now - afkCache.get(chatKey) > 10000) {
         afkCache.set(chatKey, now);
         try { await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: afk, business_connection_id: bcid }); } catch (e) {}
@@ -329,7 +320,6 @@ async function handleDot(env, m, bcid) {
   return false;
 }
 
-/* включает/выключает автоответчик сразу для всех личных чатов аккаунта; возвращает текст-подтверждение */
 async function setAfk(env, uid, arg) {
   if (arg.toLowerCase() === "off") {
     await env.DB.delete("afk:" + uid);
@@ -340,7 +330,6 @@ async function setAfk(env, uid, arg) {
   return "Автоответчик включён во всех личных чатах. Каждому, кто напишет, уйдёт:\n\n" + reply + "\n\nВыключить: .afk off";
 }
 
-/* ---- inline-режим: @бот запрос в любом чате ---- */
 const strip = (t) => String(t).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const sha256hex = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -411,6 +400,7 @@ async function webhook(request, env, waitUntil) {
     } catch (e) {}
     return json({ ok: true });
   }
+  
   if (up.business_message) {
     const bm = up.business_message;
     waitUntil((async () => {
@@ -447,9 +437,7 @@ async function webhook(request, env, waitUntil) {
       } catch (e) {}
     }
     return json({ ok: true });
-  }
-
-  const text = (m.text || "").trim();
+  }  const text = (m.text || "").trim();
   try {
     const af = m.chat && m.chat.type === "private" && m.from && text.match(/^\.afk(?:\s+([\s\S]+))?$/i);
     if (af) {
@@ -524,4 +512,16 @@ export async function onRequest(context) {
 
   if (path === "viz") {
     const it = ITEMS[body.id];
-    if (!it || it.type !== "viz") return json({ error: "unknown" }, 400
+    if (!it || it.type !== "viz") return json({ error: "unknown" }, 400);
+    if (!owns(env, u, body.id)) return json({ error: "locked" }, 403);
+    const html = await env.DB.get(it.kv);
+    if (!html) return json({ error: "not uploaded" }, 404);
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+
+  if (path === "viz-token") return vizToken(env, me, body);
+
+  if (path.startsWith("admin")) {
+    if (!isOwner(env, me.id)) return json({ error: "forbidden" }, 403);
+
+    if (path === "admin
