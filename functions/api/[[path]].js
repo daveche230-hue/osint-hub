@@ -22,9 +22,6 @@ const page = (text, status) =>
 /* главная страница хаба не должна выдаваться за визуализатор */
 const isHub = (s) => /<title>\s*OSINT Hub\s*<\/title>/i.test(String(s).slice(0, 4000));
 
-/* ОТЛАДКА: скрипт-перехватчик ошибок. Вставляется сразу после <body>, до основного скрипта доски.
-   Показывает красную плашку с текстом ошибки; если init не завершился за 5 с, убирает заставку.
-   Когда причина найдена, поставь DEBUG_GUARD = false. */
 const DEBUG_GUARD = false;
 const GUARD = `<script>(function(){var box;function show(t){if(!box){box=document.createElement('div');box.style.cssText='position:fixed;z-index:2147483647;left:8px;right:8px;top:8px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:4px';(document.body||document.documentElement).appendChild(box)}var d=document.createElement('pre');d.style.cssText='margin:0;padding:8px;background:#300;color:#fbb;font:12px monospace;white-space:pre-wrap;word-break:break-all';d.textContent=t;box.appendChild(d)}
 window.addEventListener('error',function(e){show('ERR: '+(e.message||'error')+' @'+(e.lineno||'')+':'+(e.colno||'')+' '+String(e.filename||'').slice(-40))});
@@ -96,10 +93,8 @@ async function vizOpen(url, env) {
     if (txt && !isHub(txt)) html = txt;
   }
   if (!html) return page("Файл визуализатора не найден (" + where + ").", 404);
-  /* защита от обрезанного файла в KV: в конце должен быть закрывающий тег */
   if (!/<\/html>\s*$/i.test(html)) return page("Файл визуализатора обрезан (" + html.length + " символов, нет &lt;/html&gt; в конце). Загрузи его заново целиком.", 500);
 
-  /* отладочный перехватчик ошибок: сразу после <body>, до скриптов доски */
   if (DEBUG_GUARD) {
     const m = /<body[^>]*>/i.exec(html);
     if (m) {
@@ -110,7 +105,6 @@ async function vizOpen(url, env) {
     }
   }
 
-  /* водяной знак с ID покупателя и импорт доски */
   let extra = `<div style="position:fixed;right:8px;bottom:6px;font:10px monospace;opacity:.3;pointer-events:none;z-index:2147483647">ID ${Number(uid)}</div>`;
   if (board) {
     extra += `<script>setTimeout(()=>window.__importBoard&&window.__importBoard(${JSON.stringify(board).replace(/</g, "\\u003c")}),600)<\/script>`;
@@ -171,13 +165,11 @@ async function handleCheck(env, m, bcid) {
   let owner = m.from.id;
   if (bcid) {
     const conn = await bizConn(env, bcid);
-    /* в личном чате команды принимаются только от владельца аккаунта, не от собеседника */
     if (!conn || !conn.enabled || conn.can_reply === false || String(conn.uid) !== String(m.from.id)) return;
     owner = conn.uid;
   }
   const biz = bcid ? { business_connection_id: bcid } : {};
   const send = (text, extra) => tgApi(env, "sendMessage", { chat_id: m.chat.id, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...biz, ...(extra || {}) });
-  /* служебные ответы владельцу уходят ему лично, чтобы не засорять чат с собеседником */
   const privately = async (text) => { try { await tgApi(env, "sendMessage", { chat_id: owner, text, parse_mode: "HTML" }); } catch (e) { if (!bcid) try { await send(text); } catch (e2) {} } };
 
   const u = await getUser(env, owner);
@@ -245,9 +237,11 @@ async function handleCheck(env, m, bcid) {
    .afk текст : включает автоответчик, этот текст уходит каждому, кто тебе пишет
    .afk off   : выключает */
 const DOT = /^\.(spam|repeat|type|del|id|afk)(?:\s+([\s\S]+))?$/i;
-const MAX_REPEAT = 15; /* потолок повторов за один раз */
-const AFK_COOLDOWN = 3600; /* автоответ одному и тому же чату не чаще чем раз в N секунд (минимум для KV: 60) */
+const MAX_REPEAT = 15;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Защита от спама в памяти (не чаще 1 раза в минуту на чат)
+const afkCache = new Map(); 
 
 async function handleDot(env, m, bcid) {
   if (!m.from) return false;
@@ -257,11 +251,15 @@ async function handleDot(env, m, bcid) {
   /* сообщение от собеседника: если включён .afk, отвечаем твоим текстом */
   if (String(conn.uid) !== String(m.from.id)) {
     if (m.from.is_bot || conn.can_reply === false) return true;
+    
     const afk = await env.DB.get("afk:" + conn.uid);
     if (afk) {
-      const seen = `afks:${conn.uid}:${m.chat.id}`;
-      if (!(await env.DB.get(seen))) {
-        await env.DB.put(seen, "1", { expirationTtl: Math.max(60, AFK_COOLDOWN) });
+      const chatKey = `${conn.uid}:${m.chat.id}`;
+      const now = Date.now();
+      
+      // Если этому чату не отвечали последние 60 секунд, отвечаем
+      if (!afkCache.has(chatKey) || now - afkCache.get(chatKey) > 60000) {
+        afkCache.set(chatKey, now);
         try { await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: afk, business_connection_id: bcid }); } catch (e) {}
       }
     }
@@ -372,7 +370,6 @@ async function handleInline(env, q) {
   return answer([art("r" + (await sha256hex(text)).slice(0, 20), title, desc || "Нажми, чтобы отправить результат в чат", out)]);
 }
 
-/* списание запроса, когда человек действительно отправил результат в чат */
 async function handleChosen(env, c) {
   if (!c.result_id || c.result_id[0] !== "r") return;
   const uid = c.from.id;
@@ -458,7 +455,6 @@ async function webhook(request, env, waitUntil) {
   try {
     const af = m.chat && m.chat.type === "private" && m.from && text.match(/^\.afk(?:\s+([\s\S]+))?$/i);
     if (af) {
-      /* .afk в личке с ботом: тот же автоответчик, действует во всех личных чатах подключённого аккаунта */
       await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: await setAfk(env, m.from.id, (af[1] || "").trim()) });
     } else if (CMD.test(text)) {
       waitUntil(handleCheck(env, m, null));
@@ -525,93 +521,4 @@ export async function onRequest(context) {
         currency: "XTR", prices: [{ label: it.title, amount: it.price }],
       });
       return json({ link: r.result });
-    } catch (e) { return json({ error: "invoice failed" }, 502); }
-  }
-
-  if (path === "viz") {
-    const it = ITEMS[body.id];
-    if (!it || it.type !== "viz") return json({ error: "unknown" }, 400);
-    if (!owns(env, u, body.id)) return json({ error: "locked" }, 403);
-    const html = await env.DB.get(it.kv);
-    if (!html) return json({ error: "not uploaded" }, 404);
-    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-  }
-
-  if (path === "viz-token") return vizToken(env, me, body);
-
-  /* ---- админка ---- */
-  if (path.startsWith("admin")) {
-    if (!isOwner(env, me.id)) return json({ error: "forbidden" }, 403);
-
-    if (path === "admin/find") {
-      const un = String(body.username || "").replace(/^@/, "").trim();
-      if (!un) return json({ error: "нет юзернейма" }, 400);
-      let r;
-      try { r = await tgApi(env, "getChat", { chat_id: "@" + un }); }
-      catch (e) { return json({ error: e.message || "не найден" }, 404); }
-      const id = r.result && r.result.id;
-      if (!id) return json({ error: "не найден" }, 404);
-      await env.DB1.prepare("INSERT OR IGNORE INTO users (id, credits) VALUES (?, 0)").bind(id).run();
-      if (body.unlimited != null)
-        await env.DB1.prepare("UPDATE users SET unlimited = ? WHERE id = ?").bind(body.unlimited ? 1 : 0, id).run();
-      if (body.add)
-        await env.DB1.prepare("UPDATE users SET credits = credits + ? WHERE id = ?").bind(Number(body.add) | 0, id).run();
-      return json({ ok: true, id, name: ((r.result.first_name || "") + " " + (r.result.last_name || "")).trim(), username: r.result.username || un });
-    }
-
-    if (path === "admin/users") {
-      const rows = await env.DB1
-        .prepare("SELECT id, credits, unlimited, day, created_at FROM users ORDER BY created_at DESC LIMIT 200")
-        .all();
-      const stat = await env.DB1
-        .prepare("SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM users WHERE unlimited = 1) AS unl, (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM ledger) AS ops")
-        .first();
-      const kl = await env.DB.list({ prefix: "viz:" });
-      return json({ users: rows.results || [], stat, viz: (kl.keys || []).map((k) => k.name) });
-    }
-
-    if (path === "admin/viz-upload") {
-      const id = String(body.id || "sledy");
-      const it = ITEMS[id];
-      if (!it || it.type !== "viz") return json({ error: "unknown" }, 400);
-      const html = String(body.html || "");
-      if (html.length < 500) return json({ error: "Файл пустой или слишком маленький" }, 400);
-      if (isHub(html)) return json({ error: "Это главная страница хаба, а не визуализатор" }, 400);
-      if (!/<\/html>\s*$/i.test(html)) return json({ error: "Файл обрезан: в конце нет </html> (получено " + html.length + " символов)" }, 400);
-      if (html.length > 20000000) return json({ error: "Файл больше 20 МБ" }, 413);
-      await env.DB.put(it.kv, html);
-      return json({ ok: true, size: html.length });
-    }
-
-    if (path === "admin/set") {
-      const id = Number(body.id);
-      if (!id) return json({ error: "bad id" }, 400);
-      await env.DB1.prepare("INSERT OR IGNORE INTO users (id, credits) VALUES (?, 0)").bind(id).run();
-      if (body.credits != null)
-        await env.DB1.prepare("UPDATE users SET credits = ? WHERE id = ?").bind(Math.max(0, Number(body.credits) | 0), id).run();
-      if (body.add)
-        await env.DB1.prepare("UPDATE users SET credits = credits + ? WHERE id = ?").bind(Number(body.add) | 0, id).run();
-      if (body.unlimited != null)
-        await env.DB1.prepare("UPDATE users SET unlimited = ? WHERE id = ?").bind(body.unlimited ? 1 : 0, id).run();
-      if (body.owned)
-        await env.DB1.prepare("UPDATE users SET owned = ? WHERE id = ?").bind(JSON.stringify({ sledy: Date.now() }), id).run();
-      const row = await env.DB1.prepare("SELECT id, credits, unlimited FROM users WHERE id = ?").bind(id).first();
-      return json({ ok: true, user: row });
-    }
-
-    if (path === "admin/self") {
-      await env.DB1.prepare("UPDATE users SET unlimited = 1 WHERE id = ?").bind(me.id).run();
-      return json(view(env, await getUser(env, me.id)));
-    }
-
-    if (path === "admin/revoke") {
-      const id = Number(body.id) || me.id;
-      const n = await vizRevoke(env, id);
-      return json({ ok: true, killed: n });
-    }
-
-    return json({ error: "unknown admin route" }, 404);
-  }
-
-  return json({ error: "not found" }, 404);
-}
+    } catch (e) { return json({ error
