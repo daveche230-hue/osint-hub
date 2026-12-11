@@ -1,8 +1,9 @@
 import { auth, isOwner } from "../../lib/guard.js";
 import { analyze, analyzeFile, HELP } from "../../lib/check.js";
+import { setGlobalAfk, setLocalAfk, handleAfkMessage } from "../../lib/afk.js";
 
 const DAILY = 5;
-const TTL = 600; /* ссылка на доску живёт 10 минут */
+const TTL = 600;
 const ITEMS = {
   sledy: { type: "viz", title: "Следы: полная версия", desc: "Доска расследований: карточки, связи, 2D и 3D граф без ограничений.", price: 250, kv: "viz:sledy" },
   pack_20: { type: "pack", title: "20 запросов", desc: "Пакет из 20 запросов к инструментам.", requests: 20, price: 30 },
@@ -11,7 +12,10 @@ const ITEMS = {
 };
 
 const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
 
 const page = (text, status) =>
   new Response(
@@ -19,13 +23,9 @@ const page = (text, status) =>
     { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
   );
 
-/* главная страница хаба не должна выдаваться за визуализатор */
 const isHub = (s) => /<title>\s*OSINT Hub\s*<\/title>/i.test(String(s).slice(0, 4000));
-
-/* ОТЛАДКА: скрипт-перехватчик ошибок. Вставляется сразу после <body>, до основного скрипта доски.
-   Показывает красную плашку с текстом ошибки; если init не завершился за 5 с, убирает заставку.
-   Когда причина найдена, поставь DEBUG_GUARD = false. */
 const DEBUG_GUARD = false;
+
 const GUARD = `<script>(function(){var box;function show(t){if(!box){box=document.createElement('div');box.style.cssText='position:fixed;z-index:2147483647;left:8px;right:8px;top:8px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:4px';(document.body||document.documentElement).appendChild(box)}var d=document.createElement('pre');d.style.cssText='margin:0;padding:8px;background:#300;color:#fbb;font:12px monospace;white-space:pre-wrap;word-break:break-all';d.textContent=t;box.appendChild(d)}
 window.addEventListener('error',function(e){show('ERR: '+(e.message||'error')+' @'+(e.lineno||'')+':'+(e.colno||'')+' '+String(e.filename||'').slice(-40))});
 window.addEventListener('unhandledrejection',function(e){show('PROMISE: '+((e.reason&&e.reason.message)||e.reason))});
@@ -36,7 +36,9 @@ setTimeout(function(){var p=document.getElementById('splash');if(p){show('init �
 
 async function tgApi(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   const j = await r.json();
   if (!j.ok) throw new Error(j.description || "telegram error");
@@ -59,7 +61,9 @@ const owns = (env, u, item) => isOwner(env, u.id) || !!u.owned[item];
 
 function publicItems() {
   const o = {};
-  for (const [k, v] of Object.entries(ITEMS)) o[k] = { type: v.type, title: v.title, price: v.price, requests: v.requests || 0 };
+  for (const [k, v] of Object.entries(ITEMS)) {
+    o[k] = { type: v.type, title: v.title, price: v.price, requests: v.requests || 0 };
+  }
   return o;
 }
 
@@ -68,17 +72,24 @@ function view(env, u) {
   const claimable = u.day !== t;
   const next = Math.max(0, Math.floor((Date.parse(t + "T00:00:00Z") + 86400000 - Date.now()) / 1000));
   const owned = Object.keys(ITEMS).filter((k) => ITEMS[k].type === "viz" && owns(env, u, k));
-  return { id: u.id, requests: u.credits, unlimited: !!u.unlimited, admin: isOwner(env, u.id), canClaim: claimable, nextClaimSec: claimable ? 0 : next, owned, daily: DAILY, items: publicItems() };
+  return {
+    id: u.id,
+    requests: u.credits,
+    unlimited: !!u.unlimited,
+    admin: isOwner(env, u.id),
+    canClaim: claimable,
+    nextClaimSec: claimable ? 0 : next,
+    owned,
+    daily: DAILY,
+    items: publicItems(),
+  };
 }
-
-/* ---- выдача доски по короткой ссылке ---- */
 async function vizOpen(url, env) {
   const t = url.searchParams.get("t");
   if (!t || !/^[a-f0-9]{32}$/.test(t)) return page("Нет токена. Открой доску заново из приложения.", 400);
   const raw = await env.DB.get("vt:" + t);
   if (!raw) return page("Ссылка недействительна или устарела. Открой доску заново из приложения.", 404);
   const { id, uid, board } = JSON.parse(raw);
-
   let html = null;
   let where = "";
   if (id === "lite") {
@@ -96,10 +107,7 @@ async function vizOpen(url, env) {
     if (txt && !isHub(txt)) html = txt;
   }
   if (!html) return page("Файл визуализатора не найден (" + where + ").", 404);
-  /* защита от обрезанного файла в KV: в конце должен быть закрывающий тег */
   if (!/<\/html>\s*$/i.test(html)) return page("Файл визуализатора обрезан (" + html.length + " символов, нет &lt;/html&gt; в конце). Загрузи его заново целиком.", 500);
-
-  /* отладочный перехватчик ошибок: сразу после <body>, до скриптов доски */
   if (DEBUG_GUARD) {
     const m = /<body[^>]*>/i.exec(html);
     if (m) {
@@ -109,16 +117,20 @@ async function vizOpen(url, env) {
       html = GUARD + html;
     }
   }
-
-  /* водяной знак с ID покупателя и импорт доски */
   let extra = `<div style="position:fixed;right:8px;bottom:6px;font:10px monospace;opacity:.3;pointer-events:none;z-index:2147483647">ID ${Number(uid)}</div>`;
   if (board) {
     extra += `<script>setTimeout(()=>window.__importBoard&&window.__importBoard(${JSON.stringify(board).replace(/</g, "\\u003c")}),600)<\/script>`;
   }
   const i = html.lastIndexOf("</body>");
   html = i < 0 ? html + extra : html.slice(0, i) + extra + html.slice(i);
-
-  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer" } });
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
 }
 
 async function vizToken(env, me, body) {
@@ -129,7 +141,6 @@ async function vizToken(env, me, body) {
     const u = await getUser(env, me.id);
     if (!owns(env, u, id)) return json({ error: "locked" }, 403);
   }
-
   const t = crypto.randomUUID().replace(/-/g, "");
   await env.DB.put(`vt:${t}`, JSON.stringify({ id, uid: me.id, board: body.board || null }), { expirationTtl: TTL });
   await env.DB.put(`vtu:${me.id}:${t}`, "1", { expirationTtl: TTL });
@@ -149,7 +160,6 @@ async function vizRevoke(env, uid) {
   return keys.length;
 }
 
-/* ---- автоматизация чатов (Telegram Business) и команда /check ---- */
 const CMD = /^\/(check|chek|c|чек)(?:@\w+)?(?:\s+([\s\S]+))?$/i;
 
 async function bizConn(env, id) {
@@ -157,30 +167,20 @@ async function bizConn(env, id) {
   if (raw) return JSON.parse(raw);
   try {
     const r = (await tgApi(env, "getBusinessConnection", { business_connection_id: id })).result;
-    const c = { uid: r.user.id, chat: r.user_chat_id, enabled: r.is_enabled !== false, can_reply: r.rights ? r.rights.can_reply !== false : r.can_reply !== false };
+    const c = {
+      uid: r.user.id,
+      chat: r.user_chat_id,
+      enabled: r.is_enabled !== false,
+      can_reply: r.rights ? r.rights.can_reply !== false : r.can_reply !== false,
+    };
     await env.DB.put("bc:" + id, JSON.stringify(c), { expirationTtl: 7776000 });
     return c;
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 
 const H_ = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-/* ---- отладочные логи автоответчика ----
-   .afk log on  : бот присылает тебе в личку, что он делает с каждым входящим сообщением
-   .afk log off : выключить
-   Логи включаются отдельно для каждого аккаунта. Если задана переменная LOG_CHAT_ID,
-   копия логов уходит и в этот чат (работает и когда аккаунт владельца подключения не определён). */
-const logOn = async (env, uid) => !!(await env.DB.get("dbg:" + uid));
-
-async function dbgSend(env, uid, text) {
-  const t = "🔎 " + String(text).slice(0, 3500);
-  const targets = new Set();
-  if (uid) targets.add(String(uid));
-  if (env.LOG_CHAT_ID) targets.add(String(env.LOG_CHAT_ID));
-  for (const id of targets) {
-    try { await tgApi(env, "sendMessage", { chat_id: id, text: t }); } catch (e) {}
-  }
-}
 
 async function handleCheck(env, m, bcid) {
   const cm = (m.text || m.caption || "").trim().match(CMD);
@@ -188,14 +188,26 @@ async function handleCheck(env, m, bcid) {
   let owner = m.from.id;
   if (bcid) {
     const conn = await bizConn(env, bcid);
-    /* в личном чате команды принимаются только от владельца аккаунта, не от собеседника */
     if (!conn || !conn.enabled || conn.can_reply === false || String(conn.uid) !== String(m.from.id)) return;
     owner = conn.uid;
   }
   const biz = bcid ? { business_connection_id: bcid } : {};
-  const send = (text, extra) => tgApi(env, "sendMessage", { chat_id: m.chat.id, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...biz, ...(extra || {}) });
-  /* служебные ответы владельцу уходят ему лично, чтобы не засорять чат с собеседником */
-  const privately = async (text) => { try { await tgApi(env, "sendMessage", { chat_id: owner, text, parse_mode: "HTML" }); } catch (e) { if (!bcid) try { await send(text); } catch (e2) {} } };
+  const send = (text, extra) =>
+    tgApi(env, "sendMessage", {
+      chat_id: m.chat.id,
+      text,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...biz,
+      ...(extra || {}),
+    });
+  const privately = async (text) => {
+    try {
+      await tgApi(env, "sendMessage", { chat_id: owner, text, parse_mode: "HTML" });
+    } catch (e) {
+      if (!bcid) try { await send(text); } catch (e2) {}
+    }
+  };
 
   const u = await getUser(env, owner);
   const free = u.unlimited || isOwner(env, owner);
@@ -206,8 +218,10 @@ async function handleCheck(env, m, bcid) {
   let text = arg;
   const src = rp || null;
   if (!text && src) {
-    text = (src.text || src.caption || "");
-    for (const e of [...(src.entities || []), ...(src.caption_entities || [])]) if (e.type === "text_link" && e.url) text += "\n" + e.url;
+    text = src.text || src.caption || "";
+    for (const e of [...(src.entities || []), ...(src.caption_entities || [])]) {
+      if (e.type === "text_link" && e.url) text += "\n" + e.url;
+    }
   }
   const doc = !arg && ((src && src.document) || m.document);
   const photo = !arg && !doc && ((src && src.photo) || m.photo);
@@ -226,7 +240,9 @@ async function handleCheck(env, m, bcid) {
       out = await analyze(text);
       if (!out && photo) return privately("Фото в Telegram сжато, метаданные в нём стёрты. Отправь снимок «как файл», и я прочитаю EXIF.");
     }
-  } catch (e) { return privately("Ошибка проверки: " + String((e && e.message) || e).slice(0, 200)); }
+  } catch (e) {
+    return privately("Ошибка проверки: " + String((e && e.message) || e).slice(0, 200));
+  }
 
   if (!out) return privately(text ? "Не нашёл, что тут проверять." : HELP);
 
@@ -257,75 +273,34 @@ async function handleCheck(env, m, bcid) {
 
   if (!free) await env.DB1.prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1").bind(owner).run();
 }
-
-/* ---- точечные команды в бизнес-чатах: .spam/.repeat .type .del .id .afk ----
-   .afk текст   : включает автоответчик, этот текст уходит каждому, кто тебе пишет
-   .afk off     : выключает
-   .afk status  : присылает тебе в личку состояние автоответчика и подключения бота
-   .afk log on  : включает отладочные логи (приходят тебе в личку от бота)
-   .afk log off : выключает логи */
 const DOT = /^\.(spam|repeat|type|del|id|afk)(?:\s+([\s\S]+))?$/i;
-const MAX_REPEAT = 15; /* потолок повторов за один раз */
-const AFK_COOLDOWN = 3600; /* автоответ одному и тому же чату не чаще чем раз в N секунд (минимум для KV: 60) */
+const MAX_REPEAT = 15;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function handleDot(env, m, bcid) {
   if (!m.from) return false;
   const conn = await bizConn(env, bcid);
-  const dbgOn = conn ? await logOn(env, conn.uid) : !!env.LOG_CHAT_ID;
-  const dbg = async (t) => { if (dbgOn) await dbgSend(env, conn && conn.uid, t); };
+  if (!conn || !conn.enabled) return false;
 
-  if (!conn) {
-    await dbg(`сообщение от ${m.from.id} в чате ${m.chat.id}: бот не нашёл подключение ${String(bcid).slice(0, 8)}… (getBusinessConnection не сработал). Отключи бота в настройках чат-ботов и подключи заново.`);
-    return false;
-  }
-  if (!conn.enabled) {
-    await dbg(`сообщение от ${m.from.id}: подключение отключено (enabled=false), игнорирую.`);
-    return false;
-  }
-
-  /* сообщение от собеседника: если включён .afk, отвечаем твоим текстом */
   if (String(conn.uid) !== String(m.from.id)) {
-    const head = `вход: от ${m.from.id}${m.from.is_bot ? " (бот)" : ""}, чат ${m.chat.id}, аккаунт ${conn.uid}, право отвечать: ${conn.can_reply === false ? "НЕТ" : "да"}`;
-    if (m.from.is_bot) { await dbg(head + "\nпропуск: сообщение от бота"); return true; }
-    if (conn.can_reply === false) { await dbg(head + "\nпропуск: у бота нет права отвечать (включи «Отвечать на сообщения» в настройках бота)"); return true; }
-
-    const afk = await env.DB.get("afk:" + conn.uid);
-    if (!afk) { await dbg(head + "\nпропуск: автоответчик на этом аккаунте не включён (напиши .afk с этого аккаунта)"); return true; }
-
-    const seen = `afks:${conn.uid}:${m.chat.id}`;
-    if (await env.DB.get(seen)) { await dbg(head + `\nпропуск: этому чату уже отвечали, пауза ${Math.round(Math.max(60, AFK_COOLDOWN) / 60)} мин`); return true; }
-
-    await env.DB.put(seen, "1", { expirationTtl: Math.max(60, AFK_COOLDOWN) });
-    try {
-      await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: afk, business_connection_id: bcid });
-      await dbg(head + "\nответ отправлен");
-    } catch (e) {
-      /* не вышло отправить: снимаем метку, чтобы следующее сообщение не заблокировалось на час */
-      try { await env.DB.delete(seen); } catch (e2) {}
-      await dbg(head + "\nОШИБКА отправки: " + String((e && e.message) || e).slice(0, 300));
-    }
+    if (m.from.is_bot || conn.can_reply === false) return true;
+    await handleAfkMessage(env, m, bcid, conn, tgApi);
     return true;
   }
 
   const cm = (m.text || "").trim().match(DOT);
-  if (!cm || conn.can_reply === false) {
-    if ((m.text || "").trim().startsWith(".")) {
-      await dbg(`твоё сообщение «${String(m.text).trim().slice(0, 40)}» не распознано как команда${conn.can_reply === false ? " (у бота нет права отвечать)" : ""}`);
-    }
-    return false;
-  }
+  if (!cm || conn.can_reply === false) return false;
   const cmd = cm[1].toLowerCase();
   const arg = (cm[2] || "").trim();
   const chat = m.chat.id;
   const biz = { business_connection_id: bcid };
   const say = (text) => tgApi(env, "sendMessage", { chat_id: chat, text, ...biz });
-  const priv = async (text) => { try { await tgApi(env, "sendMessage", { chat_id: conn.uid, text }); } catch (e) {} };
+  const priv = async (text) => {
+    try { await tgApi(env, "sendMessage", { chat_id: conn.uid, text }); } catch (e) {}
+  };
   const del = (ids) => tgApi(env, "deleteBusinessMessages", { business_connection_id: bcid, message_ids: ids });
-  /* удаление команды: если не вышло, говорим почему (раньше ошибка глоталась молча) */
   const delCmd = async () => {
-    try { await del([m.message_id]); }
-    catch (e) { await dbg("не удалил команду: " + String((e && e.message) || e).slice(0, 200) + "\nВключи боту право удалять сообщения в настройках чат-ботов."); }
+    try { await del([m.message_id]); } catch (e) {}
   };
 
   if (cmd === "spam" || cmd === "repeat") {
@@ -375,69 +350,25 @@ async function handleDot(env, m, bcid) {
   }
 
   if (cmd === "afk") {
-    await priv(await afkCommand(env, conn.uid, arg));
+    await priv(await setLocalAfk(env, conn.uid, chat, arg));
     await delCmd();
     return true;
   }
   return false;
 }
 
-/* состояние автоответчика и подключений бота к аккаунту */
-async function afkStatus(env, uid) {
-  const afk = await env.DB.get("afk:" + uid);
-  const dbg = await env.DB.get("dbg:" + uid);
-  const lines = [
-    "Аккаунт: " + uid,
-    "Автоответчик: " + (afk ? "включён" : "выключен"),
-  ];
-  if (afk) lines.push("Текст: " + afk);
-  lines.push("Логи: " + (dbg ? "включены" : "выключены"));
-
-  let n = 0;
-  const l = await env.DB.list({ prefix: "bc:" });
-  for (const k of l.keys || []) {
-    const raw = await env.DB.get(k.name);
-    if (!raw) continue;
-    let c;
-    try { c = JSON.parse(raw); } catch (e) { continue; }
-    if (String(c.uid) !== String(uid)) continue;
-    n++;
-    lines.push(`Подключение ${k.name.slice(3, 11)}…: ${c.enabled ? "включено" : "ОТКЛЮЧЕНО"}, право отвечать: ${c.can_reply === false ? "НЕТ" : "есть"}`);
-  }
-  if (!n) lines.push("Подключений бота к этому аккаунту в базе нет: бот не получал business_connection. Отключи бота в настройках чат-ботов и подключи заново.");
-  return lines.join("\n");
-}
-
-/* команды .afk: включить/выключить автоответчик (сразу для всех личных чатов аккаунта), status, log on/off;
-   возвращает текст-подтверждение */
-async function afkCommand(env, uid, arg) {
-  const a = String(arg || "").trim();
-  const low = a.toLowerCase();
-  if (low === "off") {
-    await env.DB.delete("afk:" + uid);
-    return "Автоответчик выключен.";
-  }
-  if (low === "status") return afkStatus(env, uid);
-  if (low === "log on") {
-    await env.DB.put("dbg:" + uid, "1");
-    return "Логи включены. Бот будет присылать сюда, что он делает с каждым входящим сообщением на этом аккаунте. Выключить: .afk log off";
-  }
-  if (low === "log off") {
-    await env.DB.delete("dbg:" + uid);
-    return "Логи выключены.";
-  }
-  const reply = a || "Сейчас не на связи, отвечу позже.";
-  await env.DB.put("afk:" + uid, reply);
-  return "Автоответчик включён во всех личных чатах. Каждому, кто напишет, уйдёт:\n\n" + reply + "\n\nВыключить: .afk off\nСостояние: .afk status";
-}
-
-/* ---- inline-режим: @бот запрос в любом чате ---- */
 const strip = (t) => String(t).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const sha256hex = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 async function handleInline(env, q) {
   const answer = (results) => tgApi(env, "answerInlineQuery", { inline_query_id: q.id, results, cache_time: 0, is_personal: true });
-  const art = (id, title, desc, text) => ({ type: "article", id, title, description: desc, input_message_content: { message_text: text, parse_mode: "HTML", link_preview_options: { is_disabled: true } } });
+  const art = (id, title, desc, text) => ({
+    type: "article",
+    id,
+    title,
+    description: desc,
+    input_message_content: { message_text: text, parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+  });
   const text = (q.query || "").trim();
   if (!text) return answer([art("hint", "Что проверить?", "Ссылка, IP, домен, email, ник, номер, крипто-адрес, координаты, хеш", H_(HELP))]);
 
@@ -459,7 +390,6 @@ async function handleInline(env, q) {
   return answer([art("r" + (await sha256hex(text)).slice(0, 20), title, desc || "Нажми, чтобы отправить результат в чат", out)]);
 }
 
-/* списание запроса, когда человек действительно отправил результат в чат */
 async function handleChosen(env, c) {
   if (!c.result_id || c.result_id[0] !== "r") return;
   const uid = c.from.id;
@@ -495,29 +425,32 @@ async function webhook(request, env, waitUntil) {
 
   if (up.business_connection) {
     const bc = up.business_connection;
-    const c = { uid: bc.user.id, chat: bc.user_chat_id, enabled: bc.is_enabled !== false, can_reply: bc.rights ? bc.rights.can_reply !== false : bc.can_reply !== false };
+    const c = {
+      uid: bc.user.id,
+      chat: bc.user_chat_id,
+      enabled: bc.is_enabled !== false,
+      can_reply: bc.rights ? bc.rights.can_reply !== false : bc.can_reply !== false,
+    };
     await env.DB.put("bc:" + bc.id, JSON.stringify(c), { expirationTtl: 7776000 });
     await getUser(env, bc.user.id);
     try {
-      await tgApi(env, "sendMessage", { chat_id: bc.user_chat_id, text: c.enabled ? (c.can_reply ? "Бот подключён к твоему аккаунту. В любом личном чате ответь командой /check на сообщение со ссылкой, IP, доменом, email, ником, номером, крипто-адресом, координатами, хешем или файлом, и результат придёт в чат." : "Бот подключён, но у него нет права отвечать. Включи «Управление сообщениями» в настройках автоматизации чатов.") : "Бот отключён от аккаунта." });
-    } catch (e) {}
-    try {
-      if (await logOn(env, bc.user.id)) await dbgSend(env, bc.user.id, `business_connection ${String(bc.id).slice(0, 8)}…: включено=${c.enabled}, право отвечать=${c.can_reply}`);
+      await tgApi(env, "sendMessage", {
+        chat_id: bc.user_chat_id,
+        text: c.enabled
+          ? c.can_reply
+            ? "Бот подключён к твоему аккаунту. В любом личном чате ответь командой /check на сообщение со ссылкой, IP, доменом, email, ником, номером, крипто-адресом, координатами, хешем или файлом, и результат придёт в чат."
+            : "Бот подключён, но у него нет права отвечать. Включи «Управление сообщениями» в настройках автоматизации чатов."
+          : "Бот отключён от аккаунта.",
+      });
     } catch (e) {}
     return json({ ok: true });
   }
+
   if (up.business_message) {
     const bm = up.business_message;
     waitUntil((async () => {
-      try {
-        if (!(await handleDot(env, bm, bm.business_connection_id))) await handleCheck(env, bm, bm.business_connection_id);
-      } catch (e) {
-        /* раньше такие ошибки терялись молча */
-        try {
-          const c = await bizConn(env, bm.business_connection_id);
-          if (c ? await logOn(env, c.uid) : env.LOG_CHAT_ID) await dbgSend(env, c && c.uid, "ИСКЛЮЧЕНИЕ в обработчике: " + String((e && e.stack) || e).slice(0, 600));
-        } catch (e2) {}
-      }
+      if (!(await handleDot(env, bm, bm.business_connection_id)))
+        await handleCheck(env, bm, bm.business_connection_id);
     })());
     return json({ ok: true });
   }
@@ -556,8 +489,13 @@ async function webhook(request, env, waitUntil) {
   try {
     const af = m.chat && m.chat.type === "private" && m.from && text.match(/^\.afk(?:\s+([\s\S]+))?$/i);
     if (af) {
-      /* .afk в личке с ботом: тот же автоответчик, действует во всех личных чатах подключённого аккаунта */
-      await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: await afkCommand(env, m.from.id, (af[1] || "").trim()) });
+      await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: await setGlobalAfk(env, m.from.id, (af[1] || "").trim()) });
+    } else if (text.startsWith("/info")) {
+      const g = await env.DB.get("afk_global:" + m.from.id);
+      let msg = `📊 <b>Ваш статус:</b>\nГлобальный AFK: ${g ? "🟢 Включен" : "🔴 Выключен"}`;
+      if (g) msg += `\nТекст: ${g}`;
+      msg += `\n\n<i>В бизнес-чатах статус отображается отдельно для каждого диалога.</i>`;
+      await tgApi(env, "sendMessage", { chat_id: m.chat.id, text: msg, parse_mode: "HTML" });
     } else if (CMD.test(text)) {
       waitUntil(handleCheck(env, m, null));
     } else if (text.startsWith("/paysupport")) {
@@ -572,33 +510,32 @@ async function webhook(request, env, waitUntil) {
 }
 
 export async function onRequest(context) {
-  const { request, env } = context;
-  const url = new URL(request.url);
+  const { request: req, env } = context;
+  const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
   if (!env.BOT_TOKEN || !env.DB || !env.DB1) return json({ error: "not configured" }, 503);
 
-  if (path === "viz-open" && request.method === "GET") return vizOpen(url, env);
+  if (path === "viz-open" && req.method === "GET") return vizOpen(url, env);
 
-  if (path === "stats" && request.method === "GET") {
+  if (path === "stats" && req.method === "GET") {
     const r = await env.DB1.prepare("SELECT COUNT(*) AS n FROM users").first();
     return json({ users: (r && r.n) || 0 });
   }
 
-  if (request.method !== "POST") return json({ error: "method" }, 405);
-  if (path === "webhook") return webhook(request, env, (p) => context.waitUntil(Promise.resolve(p).catch(() => {})));
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+  if (path === "webhook") return webhook(req, env, (p) => context.waitUntil(Promise.resolve(p).catch(() => {})));
 
-  const me = await auth(request, env);
+  const me = await auth(req, env);
   if (!me) return json({ error: "auth" }, 401);
 
   let body = {};
-  try { body = await request.json(); } catch (e) {}
+  try { body = await req.json(); } catch (e) {}
   const u = await getUser(env, me.id);
 
   if (path === "me") return json(view(env, u));
 
   if (path === "claim") {
-    const r = await env.DB1
-      .prepare("UPDATE users SET credits = credits + ?, day = ? WHERE id = ? AND day != ?")
+    const r = await env.DB1.prepare("UPDATE users SET credits = credits + ?, day = ? WHERE id = ? AND day != ?")
       .bind(DAILY, today(), me.id, today()).run();
     if (!r.meta.changes) return json({ error: "already" }, 409);
     return json(view(env, await getUser(env, me.id)));
@@ -606,9 +543,7 @@ export async function onRequest(context) {
 
   if (path === "spend") {
     if (u.unlimited || isOwner(env, me.id)) return json(view(env, u));
-    const r = await env.DB1
-      .prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1")
-      .bind(me.id).run();
+    const r = await env.DB1.prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1").bind(me.id).run();
     if (!r.meta.changes) return json({ error: "no requests" }, 402);
     return json(view(env, await getUser(env, me.id)));
   }
@@ -619,11 +554,16 @@ export async function onRequest(context) {
     if (it.type === "viz" && owns(env, u, body.item)) return json({ error: "already owned" }, 409);
     try {
       const r = await tgApi(env, "createInvoiceLink", {
-        title: it.title, description: it.desc, payload: body.item + "|" + me.id,
-        currency: "XTR", prices: [{ label: it.title, amount: it.price }],
+        title: it.title,
+        description: it.desc,
+        payload: body.item + "|" + me.id,
+        currency: "XTR",
+        prices: [{ label: it.title, amount: it.price }],
       });
       return json({ link: r.result });
-    } catch (e) { return json({ error: "invoice failed" }, 502); }
+    } catch (e) {
+      return json({ error: "invoice failed" }, 502);
+    }
   }
 
   if (path === "viz") {
@@ -637,7 +577,6 @@ export async function onRequest(context) {
 
   if (path === "viz-token") return vizToken(env, me, body);
 
-  /* ---- админка ---- */
   if (path.startsWith("admin")) {
     if (!isOwner(env, me.id)) return json({ error: "forbidden" }, 403);
 
@@ -645,8 +584,11 @@ export async function onRequest(context) {
       const un = String(body.username || "").replace(/^@/, "").trim();
       if (!un) return json({ error: "нет юзернейма" }, 400);
       let r;
-      try { r = await tgApi(env, "getChat", { chat_id: "@" + un }); }
-      catch (e) { return json({ error: e.message || "не найден" }, 404); }
+      try {
+        r = await tgApi(env, "getChat", { chat_id: "@" + un });
+      } catch (e) {
+        return json({ error: e.message || "не найден" }, 404);
+      }
       const id = r.result && r.result.id;
       if (!id) return json({ error: "не найден" }, 404);
       await env.DB1.prepare("INSERT OR IGNORE INTO users (id, credits) VALUES (?, 0)").bind(id).run();
@@ -658,12 +600,8 @@ export async function onRequest(context) {
     }
 
     if (path === "admin/users") {
-      const rows = await env.DB1
-        .prepare("SELECT id, credits, unlimited, day, created_at FROM users ORDER BY created_at DESC LIMIT 200")
-        .all();
-      const stat = await env.DB1
-        .prepare("SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM users WHERE unlimited = 1) AS unl, (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM ledger) AS ops")
-        .first();
+      const rows = await env.DB1.prepare("SELECT id, credits, unlimited, day, created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
+      const stat = await env.DB1.prepare("SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM users WHERE unlimited = 1) AS unl, (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM ledger) AS ops").first();
       const kl = await env.DB.list({ prefix: "viz:" });
       return json({ users: rows.results || [], stat, viz: (kl.keys || []).map((k) => k.name) });
     }
@@ -713,3 +651,4 @@ export async function onRequest(context) {
 
   return json({ error: "not found" }, 404);
 }
+      
