@@ -344,24 +344,39 @@ const vinOk = s => {
 const kppOk = s => /^\d{4}[0-9A-Z]{2}\d{3}$/.test(s);
 const luhnAdd = s => { for(let k=0;k<10;k++){ const t=s+k; if(luhnOk(t)) return t } return s+"0" };
 const T=[
-{c:"tg",n:"Профиль Телеграм",d:"Ссылки и каталоги по юзернейму",p:"username без @",f:async v=>{
-  const u=norm(v);if(!u)throw new Error("Введи юзернейм");
-  return `<h3>Где посмотреть</h3>`+links([["t.me/"+u,"https://t.me/"+u],["Лента t.me/s/"+u,"https://t.me/s/"+u],["TGStat","https://tgstat.ru/channel/@"+u],["Telemetr","https://telemetr.me/@"+u],["Google",'https://www.google.com/search?q=%22@'+encodeURIComponent(u)+'%22']]);
+{c:"tg",n:"Профиль Телеграм",d:"Имя, описание, подписчики, посты и упоминания по юзернейму",p:"username без @",f:async v=>{
+  const u=norm(v);
+  if(!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(u))throw new Error("Нужен юзернейм Telegram: 4–32 символа, латиница, цифры, _");
+  const r=await api("tool/tg",{u});
+  const more=`<h3>Дальше</h3>`+links([["t.me/"+u,"https://t.me/"+u],["Лента t.me/s/"+u,"https://t.me/s/"+u],["TGStat","https://tgstat.ru/channel/@"+u],["Telemetr","https://telemetr.me/@"+u],["Google",'https://www.google.com/search?q=%22@'+encodeURIComponent(u)+'%22']].concat(r.photo?[["Аватар",r.photo]]:[]));
+  if(!r.ok)return `<div class="err">Telegram не ответил (${esc(r.err||r.code||"?")}). Попробуй ещё раз.</div>`+more;
+  if(!r.exists)return `<div class="note">Публичной страницы нет: ник свободен или аккаунт ничего не показывает на t.me. ID, телефон и историю имён через t.me не узнать.</div>`+more;
+  let h=`<h3>Профиль</h3>`+rows([["тип",esc(r.kind||"—")],["имя",esc(r.title||"—")],["ник","@"+esc(r.u)],["статус",esc(r.extra||"—")],["описание",esc(r.desc||"—")]]);
+  const c=r.channel;
+  if(c){
+    h+=`<h3>Канал</h3>`+rows((c.counters||[]).map(([a,b])=>[b,esc(a)]).concat([["постов в превью",String(c.total)]]));
+    if(c.mentions.length)h+=`<h3>Кого упоминает</h3>`+links(c.mentions.map(([n,k])=>["@"+n+" · "+k,"https://t.me/"+n]));
+    if(c.forwards.length)h+=`<h3>Откуда пересылает</h3>`+links(c.forwards.map(f=>[f.name+" · "+f.n,f.user?"https://t.me/"+f.user:"https://t.me/s/"+r.u]));
+    if(c.posts.length)h+=`<h3>Последние посты</h3>`+c.posts.map(p=>`<div class="pre">${esc((p.date||"").slice(0,16).replace("T"," "))}${p.views?" · "+esc(p.views)+" просм.":""}\n${esc(p.text||"(без текста)")}</div>`).join("");
+  }else if(r.kind==="канал"||r.kind==="группа"){
+    h+=`<div class="note">Превью постов закрыто: у этого ${esc(r.kind)} нет публичной ленты на t.me/s.</div>`;
+  }
+  return h+more;
 }},
-{c:"tg",n:"Поиск каналов",d:"Публичные каналы по теме",p:"ключевое слово",f:async v=>{
+{c:"tg",n:"Поиск каналов",d:"Каталоги и поиск по теме; найденный ник проверь в «Профиль Телеграм»",p:"ключевое слово",f:async v=>{
   if(!v.trim())throw new Error("Введи запрос");const q=encodeURIComponent(v.trim());
-  return `<h3>Каталоги</h3>`+links([["TGStat","https://tgstat.ru/search?q="+q],["Telemetr","https://telemetr.me/search?q="+q],["Lyzem","https://lyzem.com/search?q="+q],["Google site:t.me","https://www.google.com/search?q=site%3At.me+"+q]]);
+  return `<div class="note">У Telegram нет открытого поиска по каналам, поэтому ниже внешние каталоги. Нашёл нужный канал: вставь его ник в «Профиль Телеграм», там будут подписчики, посты и связанные каналы.</div><h3>Каталоги</h3>`+links([["TGStat","https://tgstat.ru/search?q="+q],["Telemetr","https://telemetr.me/search?q="+q],["Lyzem","https://lyzem.com/search?q="+q],["Google site:t.me","https://www.google.com/search?q=site%3At.me+"+q]]);
 }},
-{c:"nick",n:"Скан по платформам",d:"30 сервисов: занят ли никнейм",p:"nickname",f:async v=>{
+{c:"nick",n:"Скан по платформам",d:"Реальная проверка ника на 25 сайтах: где аккаунт есть, где свободен",p:"nickname",f:async v=>{
   const u=norm(v);if(!u)throw new Error("Введи никнейм");
-  const it=PLAT.map(([n,t],i)=>`<label class="frow" for="p${i}"><input type="checkbox" id="p${i}" checked data-u="${esc(t.replace("{u}",encodeURIComponent(u)))}">${esc(n)}</label>`).join("");
-  return `<h3>Платформы</h3><div class="grp">${it}</div><button class="b2" id="op">Открыть отмеченные</button><button class="b2" id="op5">Первые 5</button><button class="b2" id="tgl">Снять все</button>`;
-},after:()=>{
-  const checked=()=>[...document.querySelectorAll("#o input:checked")].map(c=>c.dataset.u);
-  const go=a=>a.forEach((u,k)=>setTimeout(()=>tg?.openLink?tg.openLink(u):window.open(u,"_blank"),k*250));
-  $("#op").onclick=()=>go(checked());
-  $("#op5").onclick=()=>go(checked().slice(0,5));
-  $("#tgl").onclick=e=>{const boxes=[...document.querySelectorAll("#o .frow input")];const any=boxes.some(b=>b.checked);boxes.forEach(b=>b.checked=!any);e.target.textContent=any?"Выбрать все":"Снять все"};
+  if(u!=="~control"&&!/^[A-Za-z0-9_.-]{2,40}$/.test(u))throw new Error("Нужен ник: латиница, цифры, _ . -");
+  const r=await api("tool/nick",{u});
+  const F=r.res.filter(x=>x.s==="found"),Fr=r.res.filter(x=>x.s==="free"),U=r.res.filter(x=>x.s==="unknown");
+  let h=(r.control?`<div class="note">Контрольная проверка: ник «${esc(r.u)}» случайный и нигде не существует. Всё, что ниже в «Найден», это ошибка правила сайта.</div>`:"")
+    +`<h3>Найден: ${F.length} из ${r.res.length}</h3>`+(F.length?links(F.map(x=>[x.n,x.url])):`<div class="note">Нигде не найден.</div>`);
+  if(U.length)h+=`<h3>Не удалось проверить</h3><div class="note">${U.map(x=>esc(x.n)+" ("+esc(x.err||x.code||"?")+")").join(", ")}</div>`;
+  if(Fr.length)h+=`<h3>Ник свободен</h3><div class="note">${Fr.map(x=>esc(x.n)).join(", ")}</div>`;
+  return h+`<h3>Проверить вручную</h3>`+links(r.manual);
 }},
 {c:"nick",n:"Вариации никнейма",d:"Мутации и производные формы",p:"nickname",f:async v=>{
   const u=norm(v).toLowerCase();if(!u)throw new Error("Введи никнейм");
@@ -911,6 +926,8 @@ function vizSheet(id){
   <p class="fine">Покупка даёт личный доступ. Доска открывается по временной ссылке, отдельного файла у покупателя нет.</p>`);
 }
 async function openViz(id){
+  /* демо открывается и в обычном браузере, без входа через Telegram: файл публичный */
+  if(id==="lite"&&!me){ closeSheet(); openUrl(location.origin+"/viz/sledy-lite.html"); return }
   if(!me){ toast("Открой приложение через Telegram"); return }
   if(id!=="lite"&&!(me.owned||[]).includes(id)){ vizSheet(id); return }
   closeSheet(); toast("Открываю…");
