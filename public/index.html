@@ -208,7 +208,7 @@
     <div id="sgw"></div>
   </div>
   <div class="chips" id="chips"></div>
-  <div class="note">DNS, IP, email и хеши проверяются прямо здесь. Остальные инструменты открывают внешние сервисы.</div>
+  <div class="note">DNS, IP, email, номера и хеши проверяются прямо здесь. Поиск по сообщениям идёт по индексу открытых чатов: добавь их через «В индекс».</div>
   <div id="grid"></div>
 </div>
 
@@ -253,6 +253,7 @@ const I = {
   code:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>',
   util:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6.5a4 4 0 1 0 5 5L21 17v3h-3l-5.5-5.5a4 4 0 0 0-5-5z"/></svg>',
   doc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>',
+  coin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>',
   star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
   bolt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg>',
   lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>',
@@ -260,7 +261,7 @@ const I = {
   chev:'<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
   back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>'
 };
-const HUE = {tg:"#3aa8f0",nick:"#b78cf5",email:"#f2a65a",phone:"#5ccf8b",dom:"#3cc9d6",ip:"#f27a8c",geo:"#e8c24f",code:"#8ea2ff",util:"#9aa8b6",doc:"#c8b27a"};
+const HUE = {tg:"#3aa8f0",nick:"#b78cf5",email:"#f2a65a",phone:"#5ccf8b",dom:"#3cc9d6",ip:"#f27a8c",geo:"#e8c24f",code:"#8ea2ff",util:"#9aa8b6",doc:"#c8b27a",coin:"#f0a23c"};
 const PLAT=[["GitHub","https://github.com/{u}"],["GitLab","https://gitlab.com/{u}"],["Reddit","https://www.reddit.com/user/{u}"],["X","https://x.com/{u}"],["Instagram","https://instagram.com/{u}"],["TikTok","https://tiktok.com/@{u}"],["VK","https://vk.com/{u}"],["OK","https://ok.ru/{u}"],["Facebook","https://facebook.com/{u}"],["LinkedIn","https://linkedin.com/in/{u}"],["Pinterest","https://pinterest.com/{u}"],["Telegram","https://t.me/{u}"],["YouTube","https://youtube.com/@{u}"],["Twitch","https://twitch.tv/{u}"],["Steam","https://steamcommunity.com/id/{u}"],["SoundCloud","https://soundcloud.com/{u}"],["Medium","https://medium.com/@{u}"],["Dev.to","https://dev.to/{u}"],["Habr","https://habr.com/ru/users/{u}/"],["Behance","https://behance.net/{u}"],["Dribbble","https://dribbble.com/{u}"],["Keybase","https://keybase.io/{u}"],["Kaggle","https://kaggle.com/{u}"],["HackerNews","https://news.ycombinator.com/user?id={u}"],["npm","https://npmjs.com/~{u}"],["Docker Hub","https://hub.docker.com/u/{u}"],["Patreon","https://patreon.com/{u}"],["Strava","https://strava.com/athletes/{u}"],["Bitbucket","https://bitbucket.org/{u}"],["Mastodon","https://mstdn.social/@{u}"]];
 const CC=[["7","Россия / Казахстан"],["1","США / Канада"],["44","Великобритания"],["49","Германия"],["33","Франция"],["39","Италия"],["34","Испания"],["48","Польша"],["380","Украина"],["375","Беларусь"],["995","Грузия"],["374","Армения"],["994","Азербайджан"],["998","Узбекистан"],["90","Турция"],["971","ОАЭ"],["972","Израиль"],["86","Китай"],["81","Япония"],["91","Индия"],["55","Бразилия"],["31","Нидерланды"],["46","Швеция"],["41","Швейцария"],["420","Чехия"],["40","Румыния"],["370","Литва"],["371","Латвия"],["372","Эстония"]];
 
@@ -302,6 +303,16 @@ const rows = p => '<div class="grp">'+p.map(([k,v,c])=>`<div class="row"><div cl
 const links = l => '<div class="grp ll">'+l.map(([n,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}<span>открыть</span></a>`).join("")+'</div>';
 const cpb = t => `<button class="b2" data-copy="${esc(t)}">Скопировать</button>`;
 const rnd = n => Array.from(crypto.getRandomValues(new Uint32Array(n))).map(x=>x%10).join("");
+
+/* серверные проверки: значение экранируется, строки таблиц приходят парами */
+const probeOut = r => {
+  let h = `<h3>${esc(r.title||"")}</h3>`;
+  if(r.rows && r.rows.length) h += rows(r.rows.map(([a,b])=>[esc(a),esc(b)]));
+  for(const L of (r.lists||[])) if(L.items && L.items.length) h += `<h3>${esc(L.h)}</h3>` + links(L.items);
+  if(r.note) h += `<div class="note">${esc(r.note)}</div>`;
+  return h;
+};
+const probe = async (t,v) => probeOut(await api("tool/probe",{t,v}));
 const innC=(d,w)=>d.reduce((a,x,i)=>a+x*w[i],0)%11%10;
 
 const innOk = s => {
@@ -363,9 +374,36 @@ const T=[
   }
   return h+more;
 }},
+{c:"tg",n:"Поиск по сообщениям",d:"Кто где писал и о чём: поиск по индексу открытых чатов",p:"@ник или слова",f:async v=>{
+  const q=v.trim();if(!q)throw new Error("Введи @ник или слова");
+  const r=await api("tool/msg",{q});
+  const st=r.stat||{};
+  const stt=`<div class="note">В индексе: чатов ${st.chats||0}, сообщений ${st.msgs||0}, авторов ${st.authors||0}${st.from?`, с ${esc(st.from)} по ${esc(st.to)}`:""}. Обход индекса — введи ~run.</div>`;
+  if(r.mode==="run")return `<div class="note">Обход: чатов ${r.chats}, новых сообщений ${r.added}.</div>`+stt;
+  if(r.mode==="stat")return stt;
+  let h="";
+  if(r.mode==="user"){
+    h+=`<h3>@${esc(r.u)}</h3>`+rows([["сообщений в индексе",String(r.total)],["чатов",String(r.chats.length)],["первое",esc(r.first||"—")],["последнее",esc(r.last||"—")]]);
+    if(r.names.length>1)h+=`<h3>Имена</h3>`+rows(r.names.map(x=>["",esc(x)]));
+    if(r.hours)h+=`<h3>Когда активен (UTC)</h3><div class="pre">${esc(r.hours)}</div>`;
+    if(r.chats.length)h+=`<h3>Где писал</h3>`+links(r.chats.map(c=>["@"+c.u+" · "+c.n,"https://t.me/s/"+c.u]));
+    if(r.mentions.length)h+=`<h3>Упоминает</h3>`+links(r.mentions.map(m=>["@"+m.u+" · "+m.n,"https://t.me/"+m.u]));
+    if(r.posts.length)h+=`<h3>Сообщения</h3>`+r.posts.map(p=>`<div class="pre">${esc(p.when)} · @${esc(p.chat)}\n${esc(p.text||"(без текста)")}</div>`).join("");
+    if(!r.total)h+=`<div class="note">В индексе нет сообщений этого ника. Добавь чат через «В индекс».</div>`;
+  }else{
+    h+=`<h3>Найдено: ${r.total}</h3>`+(r.posts.length?r.posts.map(p=>`<div class="pre">${esc(p.when)} · @${esc(p.chat)}${p.author?" · @"+esc(p.author):""}\n${esc(p.text)}\nhttps://t.me/${esc(p.chat)}/${p.id}</div>`).join(""):`<div class="note">Ничего не нашлось. Добавь чаты через «В индекс».</div>`);
+    if(r.chats.length)h+=`<h3>Где встречается</h3>`+links(r.chats.map(c=>["@"+c.u+" · "+c.n,"https://t.me/s/"+c.u]));
+  }
+  return h+stt;
+}},
+{c:"tg",n:"В индекс",d:"Добавить открытый чат в базу поиска по сообщениям",p:"username без @",f:async v=>{
+  const u=norm(v);if(!u)throw new Error("Введи юзернейм");
+  const r=await api("tool/idx",{u});
+  return `<div class="note">@${esc(r.u)} ${r.dead?"не открылся":"добавлен"}. Сообщений: ${r.msgs}. Дальше обход идёт сам.</div>`;
+}},
 {c:"tg",n:"Поиск каналов",d:"Каталоги и поиск по теме; найденный ник проверь в «Профиль Телеграм»",p:"ключевое слово",f:async v=>{
   if(!v.trim())throw new Error("Введи запрос");const q=encodeURIComponent(v.trim());
-  return `<div class="note">У Telegram нет открытого поиска по каналам, поэтому ниже внешние каталоги. Нашёл нужный канал: вставь его ник в «Профиль Телеграм», там будут подписчики, посты и связанные каналы.</div><h3>Каталоги</h3>`+links([["TGStat","https://tgstat.ru/search?q="+q],["Telemetr","https://telemetr.me/search?q="+q],["Lyzem","https://lyzem.com/search?q="+q],["Google site:t.me","https://www.google.com/search?q=site%3At.me+"+q]]);
+  return `<div class="note">У Telegram нет открытого поиска по каналам, поэтому ниже внешние каталоги. Нашёл нужный канал: вставь его ник в «Профиль Телеграм» и добавь через «В индекс».</div><h3>Каталоги</h3>`+links([["TGStat","https://tgstat.ru/search?q="+q],["Telemetr","https://telemetr.me/search?q="+q],["Lyzem","https://lyzem.com/search?q="+q],["Google site:t.me","https://www.google.com/search?q=site%3At.me+"+q]]);
 }},
 {c:"nick",n:"Скан по платформам",d:"Реальная проверка ника на 25 сайтах: где аккаунт есть, где свободен",p:"nickname",f:async v=>{
   const u=norm(v);if(!u)throw new Error("Введи никнейм");
@@ -432,6 +470,7 @@ const T=[
   +`<h3>Gravatar</h3><img class="thumb" alt="" src="https://www.gravatar.com/avatar/${h}?d=404&s=160" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'pre',textContent:'Аватар не найден'}))">`
   +`<h3>Дальше</h3>`+links([["Профиль Gravatar","https://gravatar.com/"+h],["Have I Been Pwned","https://haveibeenpwned.com/account/"+encodeURIComponent(e)],["Google: адрес целиком",'https://www.google.com/search?q=%22'+encodeURIComponent(e)+'%22'],["Google: часть до @",'https://www.google.com/search?q=%22'+encodeURIComponent(l)+'%22']]);
 }},
+{c:"email",n:"Почта: утечки и аккаунты",d:"Gravatar с профилем, две базы утечек, поиск по GitHub",p:"name@example.com",f:v=>probe("email",v)},
 {c:"email",n:"Разбор заголовков письма",d:"Путь письма, IP отправителя, SPF, DKIM, DMARC",p:"Вставь заголовки: строки From:, Received:, Subject:",ta:true,f:async v=>{
   if(!/^\s*[\w-]+:/m.test(v))throw new Error("Вставь заголовки письма: строки вида From:, Received:, Subject:");
   const un=v.replace(/\r?\n[ \t]+/g," ");
@@ -462,6 +501,7 @@ const T=[
   +`<h3>Мессенджеры</h3>`+links([["Telegram","https://t.me/+"+d],["WhatsApp","https://wa.me/"+d],["Viber","viber://chat?number=%2B"+d],["Signal","https://signal.me/#p/+"+d]])
   +`<h3>Поиск</h3>`+links([["Google по всем вариантам","https://www.google.com/search?q="+encodeURIComponent(gq)],["Яндекс","https://yandex.ru/search/?text="+encodeURIComponent(gq)]]);
 }},
+{c:"phone",n:"Номер: пробив",d:"Страна, код, тип линии, оператор, мессенджеры",p:"+7 999 123-45-67",f:v=>probe("phone",v)},
 {c:"dom",n:"DNS-записи",d:"A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, DNSSEC",p:"example.com",f:async v=>{
   const d=v.trim().replace(/^https?:\/\//,"").split("/")[0];if(!d.includes("."))throw new Error("Нужен домен. Пример: example.com");
   const types=[["A",1],["AAAA",28],["CNAME",5],["MX",15],["NS",2],["TXT",16],["SOA",6],["CAA",257]];
@@ -485,6 +525,7 @@ const T=[
   return rows([["домен",esc(j.ldhName||d)],["регистратор",esc(fn||"—")],["создан",esc(ev("registration"))],["изменён",esc(ev("last changed"))],["истекает",esc(ev("expiration"))],["статус",esc((j.status||[]).join("\n")||"—")],["NS",esc((j.nameservers||[]).map(n=>String(n.ldhName).toLowerCase()).join("\n")||"—")]])
   +`<h3>Дальше</h3>`+links([["Полный ответ RDAP","https://rdap.org/domain/"+encodeURIComponent(d)],["DomainTools","https://whois.domaintools.com/"+encodeURIComponent(d)]]);
 }},
+{c:"dom",n:"Домен: глубокая проверка",d:"WHOIS, DNS, поддомены, архив и urlscan одним прогоном",p:"example.com",f:v=>probe("dom",v)},
 {c:"dom",n:"Архив и история",d:"Копии в Wayback: первая, последняя, все",p:"example.com/page",f:async v=>{
   const u=v.trim().replace(/^https?:\/\//,"").replace(/\/$/,"");if(!u.includes("."))throw new Error("Введи адрес сайта");
   const host=u.split("/")[0];
@@ -538,6 +579,7 @@ const T=[
   +(moved?`<h3>Итог</h3><div class="pre">${esc(fin)}</div>`+cpb(fin):"")
   +`<h3>Проверить</h3>`+links([["VirusTotal","https://www.virustotal.com/gui/url/"+btoa(fin).replace(/=+$/,"")],["urlscan","https://urlscan.io/liveshot/?url="+encodeURIComponent(fin)]]);
 }},
+{c:"dom",n:"Ссылка: реальный переход",d:"Код, редирект, сервер, IP, снимок в архиве",p:"https://…",f:v=>probe("url",v)},
 {c:"dom",n:"Разбор ссылки",d:"Части адреса, параметры, ссылка без трекеров",p:"https://site.com/page?utm_source=x&id=5",f:async v=>{
   let s=v.trim();if(!s)throw new Error("Вставь ссылку");if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(s))s="https://"+s;
   let u;try{u=new URL(s)}catch(e){throw new Error("Это не похоже на ссылку")}
@@ -563,6 +605,7 @@ const T=[
   +`<h3>Страна</h3>`+rows([["часовой пояс",esc((tz.id||"—")+(tz.utc?" ("+tz.utc+")":""))],["местное время",esc(lt)],["валюта",esc(cu.code?cu.code+" "+(cu.symbol||""):"—")],["телефонный код",esc(j.calling_code?"+"+j.calling_code:"—")],["столица",esc(j.capital||"—")]])
   +`<h3>Репутация и сканы</h3>`+links([["Карта","https://www.google.com/maps?q="+j.latitude+","+j.longitude],["AbuseIPDB","https://www.abuseipdb.com/check/"+encodeURIComponent(j.ip)],["VirusTotal","https://www.virustotal.com/gui/ip-address/"+encodeURIComponent(j.ip)],["Shodan","https://www.shodan.io/host/"+encodeURIComponent(j.ip)],["Censys","https://search.censys.io/hosts/"+encodeURIComponent(j.ip)],["GreyNoise","https://viz.greynoise.io/ip/"+encodeURIComponent(j.ip)]]);
 }},
+{c:"ip",n:"IP: порты и CVE",d:"Открытые порты, имена, CVE, BGP-префикс",p:"8.8.8.8",f:v=>probe("ip",v)},
 {c:"ip",n:"CIDR-калькулятор",d:"Диапазон адресов подсети",p:"192.168.1.0/24",f:async v=>{
   const m=v.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
   if(!m)throw new Error("Формат: 192.168.1.0/24 (только IPv4)");
@@ -621,6 +664,7 @@ const T=[
   const t=list.map(([n,x])=>n+": "+x).join("\n");
   return rows(list.map(([n,x])=>[n,esc(x)]))+cpb(t);
 }},
+{c:"coin",n:"Крипто-кошелёк",d:"Баланс и активность в блокчейне",p:"BTC, ETH или TRON адрес",f:v=>probe("coin",v)},
 {c:"code",n:"Base64",d:"Кодирование и декодирование",p:"текст",f:async v=>{
   if(!v)throw new Error("Введи текст");
   let e=btoa(unescape(encodeURIComponent(v))),d="";
@@ -643,6 +687,7 @@ const T=[
   if(!t.length)throw new Error("Формат не распознан. Проверь, что вставлен хеш целиком");
   return rows([["длина",String(L)],["символы",hex?"только hex":"не только hex"],["похоже на",esc(t.join("\n")),"ok"]])+`<div class="note">Определение по длине и виду. Хеш не раскодируется: разные алгоритмы дают одинаковую длину.</div>`;
 }},
+{c:"code",n:"Хеш: расшифровка",d:"Поиск строки по MD5 и SHA1 в публичных базах",p:"md5 или sha1",f:v=>probe("hash",v)},
 {c:"code",n:"Кодировки текста",d:"Hex, URL, двоичный вид, HTML-сущности",p:"текст или закодированная строка",f:async v=>{
   if(!v)throw new Error("Введи текст");
   const b=[...new TextEncoder().encode(v)];
@@ -706,29 +751,38 @@ const T=[
 
 const DESC={
 "Профиль Телеграм":"Юзернейм превращается в ссылки: профиль t.me, публичная лента, каталоги TGStat и Telemetr, поиск в Google по нику.",
+"Поиск по сообщениям":"Ищет по накопленному индексу открытых чатов: по @нику — где писал, под какими именами, в какие часы, кого упоминает и сами сообщения; по словам — все сообщения с ними. Служебные команды: <b>~run</b> — обход пачки чатов, <b>~stat</b> — размер индекса.",
+"В индекс":"Добавляет открытый канал или супергруппу в базу. Сразу подтягивает свежие сообщения, дальше обход идёт сам. Личные чаты и закрытые группы не индексируются.",
 "Поиск каналов":"Публичные каналы по слову: TGStat, Telemetr, Lyzem, Google по site:t.me.",
 "Скан по платформам":"Один ник в 30 сервисах. Отмечаешь нужные, открываешь пачкой, видишь где занят.",
 "Вариации никнейма":"Из ника делает десятки похожих: цифры, подчёркивания, приставки, замена букв на цифры.",
 "Транслит ника":"Русское имя латиницей разными схемами плюс готовые ники имя.фамилия, ифамилия, фамилия_имя.",
 "GitHub-профиль":"Открытые данные аккаунта, <b>почты из коммитов</b>, свежие репозитории, ссылки на SSH- и GPG-ключи. Лимит 60 запросов в час.",
 "Проверка email":"Что за домен, принимает ли почту, провайдер, SPF, DMARC, одноразовость, хеши, Gravatar.",
+"Почта: утечки и аккаунты":"Серверная проверка: профиль Gravatar с именем и ссылками, две независимые базы утечек, поиск по почте на GitHub, MX домена.",
 "Разбор заголовков письма":"Из служебных заголовков достаёт отправителя, Reply-To, программу отправки, результаты SPF/DKIM/DMARC и <b>путь письма</b> по IP. Основной инструмент при разборе фишинга.",
 "Инфо по номеру":"Страна по коду, длина, тип для РФ, варианты записи, ссылки в мессенджеры и поиск.",
+"Номер: пробив":"Серверная проверка: страна, код, E.164, тип линии, шесть переходов в мессенджеры и поисковики. С ключом numverify добавляется оператор и регион.",
 "DNS-записи":"A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, DNSSEC через Google DNS. Где хостинг, кто принимает почту, какие сервисы подключены.",
 "WHOIS домена":"Регистратор, даты, статус, NS через RDAP. Возраст домена говорит о надёжности.",
+"Домен: глубокая проверка":"Один прогон: WHOIS через RDAP, записи DNS, поддомены из сертификатов и HackerTarget, до 30 адресов из архива, ссылки на urlscan и Shodan.",
 "Архив и история":"Первая и последняя копия в Wayback, календарь снимков, поддомены, поиск по сайту.",
 "Поддомены":"Собирает поддомены из журналов сертификатов crt.sh. Видно инфраструктуру и тестовые стенды.",
 "Фишинг-домены":"Строит омоглиф на кириллице, его punycode и десятки опечаток: пропуск буквы, дубль, перестановка, подмена зоны, дефис. Готовый набор для проверки и регистрации.",
 "Редиректы ссылки":"Проходит по адресу и показывает, куда он ведёт на самом деле. Так вскрывают сокращалки и трекеры в фишинге.",
+"Ссылка: реальный переход":"Серверный переход: код ответа, редирект, сервер, IP, заголовок страницы, снимок в архиве. Не боится CORS, в отличие от браузерных проверок.",
 "Разбор ссылки":"Части адреса, параметры, подсветка трекеров, чистая ссылка. Предупреждает о punycode.",
 "Инфо по IP":"Гео, провайдер, ASN, часовой пояс, обратный DNS, ссылки на AbuseIPDB, VirusTotal, Shodan, Censys, GreyNoise.",
+"IP: порты и CVE":"Серверная проверка: открытые порты, имена, теги и CVE с Shodan InternetDB, BGP-префикс, PTR. Показывает, чем хост реально светится.",
 "CIDR-калькулятор":"Маска, диапазон, число хостов. Для разбора подсетей.",
 "Координаты":"Адрес и высота по координатам, форматы записи, ссылки на карты.",
 "Проверка номеров":"Считает контрольные разряды ИНН, ОГРН, ОГРНИП, СНИЛС, КПП, карты по Луну и VIN. Сразу видно, настоящий номер или выдуманный. Плюс ссылки в ЕГРЮЛ, Checko, Rusprofile и суды.",
 "Генератор номеров":"Выдаёт номера с верными контрольными разрядами: ИНН, ОГРН, ОГРНИП, СНИЛС, карта, VIN. Для тестовых данных и заполнения форм.",
+"Крипто-кошелёк":"Баланс и число операций по адресу BTC, ETH или TRON в открытых эксплорерах. Адрес не привязан к человеку, пока он сам его не засветил.",
 "Base64":"Кодирует и декодирует Base64.",
 "Разбор JWT":"Показывает header и payload токена. Подпись не проверяет.",
 "Определить тип хеша":"По длине и виду определяет алгоритм: MD5, SHA, bcrypt и другие. Не расшифровка.",
+"Хеш: расшифровка":"Ищет строку по MD5 и SHA1 в публичных радужных таблицах. Находит простые строки и старые пароли.",
 "Кодировки текста":"Hex, двоичный вид, URL, HTML-сущности и обратное чтение.",
 "Разбор User-Agent":"Браузер, версия, система, устройство, признак бота. Для разбора логов и лендингов.",
 "Хеши текста":"MD5, SHA-1, SHA-256, SHA-512 локально, без отправки.",
@@ -739,7 +793,7 @@ const DESC={
 };
 
 /* ================= интерфейс ================= */
-const CATS=[["tg","Telegram"],["nick","Ники"],["email","Email"],["phone","Телефон"],["dom","Домены"],["ip","IP и сеть"],["geo","Гео"],["doc","Номера"],["code","Кодировки"],["util","Утилиты"]];
+const CATS=[["tg","Telegram"],["nick","Ники"],["email","Email"],["phone","Телефон"],["dom","Домены"],["ip","IP и сеть"],["coin","Крипта"],["geo","Гео"],["doc","Номера"],["code","Кодировки"],["util","Утилиты"]];
 const CN=Object.fromEntries(CATS);
 const VIZ={
   sledy:{h:"#8ea2ff",d:"Доска расследований: карточки, связи, 2D и 3D граф без ограничений.",f:["Карточки и связи между ними","2D и 3D граф","Без ограничений полной версии","Открывается по временной ссылке, отдельного файла нет"]},
@@ -798,16 +852,18 @@ function chips(){
 }
 function guess(v){
   v=v.trim(); if(!v) return null;
-  if(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) return "Проверка email";
+  if(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) return "Почта: утечки и аккаунты";
   if(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v)) return "CIDR-калькулятор";
-  if(/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) return "Инфо по IP";
+  if(/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) return "IP: порты и CVE";
   if(/^-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+$/.test(v)) return "Координаты";
   if(/^eyJ[\w-]+\.[\w-]+/.test(v)) return "Разбор JWT";
-  if(/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(v)) return "Определить тип хеша";
-  if(/^\+?\d[\d\s().-]{8,}$/.test(v)) return "Инфо по номеру";
-  if(/^https?:\/\//i.test(v)) return "Разбор ссылки";
-  if(/^@\w{3,}$/.test(v)) return "Профиль Телеграм";
-  if(/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(v)) return "DNS-записи";
+  if(/^0x[a-f0-9]{40}$/i.test(v)) return "Крипто-кошелёк";
+  if(/^(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,62}$/.test(v)) return "Крипто-кошелёк";
+  if(/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(v)) return "Хеш: расшифровка";
+  if(/^\+?\d[\d\s().-]{8,}$/.test(v)) return "Номер: пробив";
+  if(/^https?:\/\//i.test(v)) return "Ссылка: реальный переход";
+  if(/^@\w{3,}$/.test(v)) return "Поиск по сообщениям";
+  if(/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(v)) return "Домен: глубокая проверка";
   return null;
 }
 function sugg(){
